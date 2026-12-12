@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Studio — Interactive Annotator & Editor</title>
+  
+  <!-- CDN Libraries: PDF.js, Fabric.js, dan pdf-lib -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+  <style>
+    :root {
+      --bg-dark: #1e293b;
+      --bg-panel: #0f172a;
+      --bg-canvas: #334155;
+      --primary: #e11d48;
+      --primary-hover: #be123c;
+      --text-light: #f8fafc;
+      --border-color: #334155;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background-color: var(--bg-canvas); color: var(--text-light); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+    /* Top Toolbar */
+    header {
+      background-color: var(--bg-panel);
+      border-bottom: 1px solid var(--border-color);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 100;
+    }
+
+    .brand { font-weight: 700; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; color: #fff; }
+    .brand span { background: var(--primary); padding: 2px 8px; border-radius: 4px; font-size: 0.85rem; }
+
+    .toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    button, .file-label {
+      background-color: var(--bg-dark);
+      color: var(--text-light);
+      border: 1px solid #475569;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 500;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    button:hover, .file-label:hover { background-color: #334155; }
+    button.active { background-color: #2563eb; border-color: #3b82f6; color: #fff; }
+    button.btn-primary { background-color: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+    button.btn-primary:hover { background-color: var(--primary-hover); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    input[type="file"] { display: none; }
+    input[type="color"] { width: 30px; height: 30px; border: none; border-radius: 4px; cursor: pointer; background: transparent; }
+    select, input[type="number"] {
+      background: var(--bg-dark); color: #fff; border: 1px solid #475569;
+      padding: 5px 8px; border-radius: 6px; font-size: 0.85rem;
+    }
+
+    /* Sub-bar untuk properti alat */
+    .sub-toolbar {
+      background-color: var(--bg-dark);
+      padding: 6px 16px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      gap: 12px;
+    }
+
+    .prop-group { display: flex; align-items: center; gap: 10px; }
+
+    /* Workspace Area */
+    main {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 24px;
+      position: relative;
+    }
+
+    #canvas-wrapper {
+      position: relative;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+      background: #fff;
+      display: none;
+    }
+
+    .empty-state {
+      text-align: center;
+      margin-top: 12vh;
+      max-width: 420px;
+      background: var(--bg-panel);
+      padding: 32px;
+      border-radius: 12px;
+      border: 1px dashed #475569;
+    }
+    .empty-state h2 { margin-bottom: 10px; font-size: 1.25rem; }
+    .empty-state p { color: #94a3b8; font-size: 0.9rem; margin-bottom: 20px; line-height: 1.5; }
+
+    /* Loading Overlay */
+    #loader {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.8);
+      display: none; justify-content: center; align-items: center; z-index: 999;
+      font-size: 1.1rem; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="loader">Memproses PDF...</div>
+
+  <header>
+    <div class="brand"><span>PDF</span> Studio Editor</div>
+
+    <div class="toolbar-group">
+      <label class="file-label" for="pdf-upload">📂 Buka PDF</label>
+      <input type="file" id="pdf-upload" accept="application/pdf" />
+
+      <button id="tool-select" class="active" onclick="setTool('select')" title="Pilih & Geser Objek">↖️ Pilih</button>
+      <button id="tool-text" onclick="setTool('text')" title="Klik di halaman untuk mengetik teks">🔤 Teks</button>
+      <button id="tool-highlight" onclick="setTool('highlight')" title="Tambah kotak stabilo">🖍️ Highlight</button>
+      <button id="tool-whiteout" onclick="setTool('whiteout')" title="Tutup teks lama dengan kotak putih">⬜ Timpa / Hapus</button>
+      <button id="tool-draw" onclick="setTool('draw')" title="Coret bebas dengan kuas">✏️ Coret</button>
+      <button onclick="deleteSelected()" title="Hapus objek terpilih (Del)">🗑️ Hapus</button>
+    </div>
+
+    <div class="toolbar-group">
+      <button id="btn-download" class="btn-primary" onclick="exportPDF()" disabled>💾 Download PDF</button>
+    </div>
+  </header>
+
+  <div class="sub-toolbar">
+    <div class="prop-group">
+      <label>Warna: <input type="color" id="prop-color" value="#e11d48" onchange="updateActiveStyle()" /></label>
+      <label>Ukuran Font: <input type="number" id="prop-fontsize" value="18" min="8" max="96" style="width: 60px;" onchange="updateActiveStyle()" /></label>
+      <label>Tebal Kuas: <input type="number" id="prop-brush" value="3" min="1" max="30" style="width: 55px;" onchange="updateActiveStyle()" /></label>
+    </div>
+
+    <div class="prop-group">
+      <button id="prev-page" onclick="changePage(-1)" disabled>◀ Prev</button>
+      <span id="page-info">Halaman 0 / 0</span>
+      <button id="next-page" onclick="changePage(1)" disabled>Next ▶</button>
+    </div>
+  </div>
+
+  <main>
+    <div class="empty-state" id="empty-state">
+      <h2>Edit & Annotate PDF Langsung di Browser</h2>
+      <p>Unggah dokumen PDF Anda. Tambahkan teks yang bisa digeser, beri stabilo (highlight), tutup teks lama, atau coret bebas tanpa mengunggah file ke server mana pun.</p>
+      <label class="file-label" for="pdf-upload" style="background: var(--primary); border-color: var(--primary); padding: 10px 20px;">
+        Pilih File PDF dari Perangkat
+      </label>
+    </div>
+
+    <div id="canvas-wrapper">
+      <canvas id="fabric-canvas"></canvas>
+    </div>
+  </main>
+
+  <script>
+    // Konfigurasi Worker PDF.js
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    let pdfDoc = null;
+    let rawPdfBytes = null;
+    let currentPage = 1;
+    let totalPages = 0;
+    let currentTool = 'select';
+    const RENDER_SCALE = 1.5; // Skala tampilan agar tajam
+
+    // Menyimpan state anotasi Fabric.js per halaman: { 1: json, 2: json, ... }
+    let pageAnnotations = {};
+    let pageDimensions = {}; // Menyimpan dimensi asli & render tiap halaman
+
+    // Inisialisasi Kanvas Fabric
+    const fCanvas = new fabric.Canvas('fabric-canvas', {
+      preserveObjectStacking: true
+    });
+
+    // Event Upload File PDF
+    document.getElementById('pdf-upload').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      showLoader(true);
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        rawPdfBytes = new Uint8Array(arrayBuffer);
+        pdfDoc = await pdfjsLib.getDocument({ data: rawPdfBytes.slice() }).promise;
+        
+        totalPages = pdfDoc.numPages;
+        currentPage = 1;
+        pageAnnotations = {};
+        pageDimensions = {};
+
+        document.getElementById('empty-state').style.display = 'none';
+        document.getElementById('canvas-wrapper').style.display = 'block';
+        document.getElementById('btn-download').disabled = false;
+
+        await renderPage(currentPage);
+      } catch (err) {
+        alert('Gagal membaca file PDF: ' + err.message);
+      } finally {
+        showLoader(false);
+      }
+    });
+
+    // Render Halaman PDF ke Background Fabric Canvas
+    async function renderPage(pageNum) {
+      showLoader(true);
+      fCanvas.clear();
+      fCanvas.isDrawingMode = false;
+
+      const page = await pdfDoc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: RENDER_SCALE });
+      const origViewport = page.getViewport({ scale: 1.0 });
+
+      pageDimensions[pageNum] = {
+        renderWidth: viewport.width,
+        renderHeight: viewport.height,
+        origWidth: origViewport.width,
+        origHeight: origViewport.height
+      };
+
+      // Render PDF ke canvas sementara
+      const tempCanvas = document.createElement('canvas');
+      const ctx = tempCanvas.getContext('2d');
+      tempCanvas.width = viewport.width;
+      tempCanvas.height = viewport.height;
+
+      await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+      const bgDataUrl = tempCanvas.toDataURL('image/png');
+
+      // Set ukuran Fabric Canvas
+      fCanvas.setWidth(viewport.width);
+      fCanvas.setHeight(viewport.height);
+
+      // Pasang gambar halaman PDF sebagai latar belakang
+      fabric.Image.fromURL(bgDataUrl, (img) => {
+        fCanvas.setBackgroundImage(img, fCanvas.renderAll.bind(fCanvas), {
+          scaleX: 1,
+          scaleY: 1
+        });
+
+        // Muat kembali anotasi jika halaman ini pernah diedit sebelumnya
+        if (pageAnnotations[pageNum]) {
+          fCanvas.loadFromJSON(pageAnnotations[pageNum], () => {
+            fCanvas.setBackgroundImage(img, fCanvas.renderAll.bind(fCanvas));
+            applyToolMode();
+          });
+        } else {
+          applyToolMode();
+        }
+      });
+
+      updatePaginationUI();
+      showLoader(false);
+    }
+
+    // Simpan state anotasi halaman aktif sebelum pindah halaman / ekspor
+    function saveCurrentPageState() {
+      if (!pdfDoc) return;
+      const json = fCanvas.toJSON(['customType']);
+      delete json.backgroundImage; // Jangan simpan background gambar agar ringan
+      pageAnnotations[currentPage] = json;
+    }
+
+    async function changePage(delta) {
+      const next = currentPage + delta;
+      if (next < 1 || next > totalPages) return;
+      saveCurrentPageState();
+      currentPage = next;
+      await renderPage(currentPage);
+    }
+
+    function updatePaginationUI() {
+      document.getElementById('page-info').textContent = `Halaman ${currentPage} / ${totalPages}`;
+      document.getElementById('prev-page').disabled = currentPage <= 1;
+      document.getElementById('next-page').disabled = currentPage >= totalPages;
+    }
+
+    // Pengaturan Alat (Tools)
+    function setTool(tool) {
+      currentTool = tool;
+      document.querySelectorAll('header button[id^="tool-"]').forEach(btn => btn.classList.remove('active'));
+      const activeBtn = document.getElementById('tool-' + tool);
+      if (activeBtn) activeBtn.classList.add('active');
+      applyToolMode();
+    }
+
+    function applyToolMode() {
+      const color = document.getElementById('prop-color').value;
+      const brushSize = parseInt(document.getElementById('prop-brush').value, 10) || 3;
+
+      if (currentTool === 'draw') {
+        fCanvas.isDrawingMode = true;
+        fCanvas.freeDrawingBrush.color = color;
+        fCanvas.freeDrawingBrush.width = brushSize;
+      } else {
+        fCanvas.isDrawingMode = false;
+      }
+    }
+
+    // Klik pada kanvas untuk menambah Teks, Highlight, atau Whiteout
+    fCanvas.on('mouse:down', function(opt) {
+      if (currentTool === 'select' || currentTool === 'draw') return;
+      if (opt.target) return; // Jangan buat objek baru jika mengklik objek yang sudah ada
+
+      const pointer = fCanvas.getPointer(opt.e);
+      const color = document.getElementById('prop-color').value;
+      const fontSize = parseInt(document.getElementById('prop-fontsize').value, 10) || 18;
+
+      if (currentTool === 'text') {
+        const textObj = new fabric.IText('Ketik teks di sini...', {
+          left: pointer.x,
+          top: pointer.y,
+          fontFamily: 'Helvetica',
+          fontSize: fontSize,
+          fill: color,
+          customType: 'text'
+        });
+        fCanvas.add(textObj);
+        fCanvas.setActiveObject(textObj);
+        textObj.enterEditing();
+        textObj.selectAll();
+        setTool('select'); // Otomatis kembali ke mode geser setelah menaruh teks
+      } 
+      else if (currentTool === 'highlight') {
+        const rect = new fabric.Rect({
+          left: pointer.x,
+          top: pointer.y,
+          width: 180,
+          height: 24,
+          fill: '#fde047', // Kuning stabilo
+          opacity: 0.45,
+          customType: 'highlight'
+        });
+        fCanvas.add(rect);
+        fCanvas.setActiveObject(rect);
+        setTool('select');
+      } 
+      else if (currentTool === 'whiteout') {
+        const rect = new fabric.Rect({
+          left: pointer.x,
+          top: pointer.y,
+          width: 160,
+          height: 24,
+          fill: '#ffffff',
+          stroke: '#cbd5e1',
+          strokeWidth: 1,
+          customType: 'whiteout'
+        });
+        fCanvas.add(rect);
+        fCanvas.setActiveObject(rect);
+        setTool('select');
+      }
+    });
+
+    // Update warna/ukuran objek yang sedang dipilih
+    function updateActiveStyle() {
+      const color = document.getElementById('prop-color').value;
+      const fontSize = parseInt(document.getElementById('prop-fontsize').value, 10) || 18;
+      const brushSize = parseInt(document.getElementById('prop-brush').value, 10) || 3;
+
+      if (fCanvas.isDrawingMode) {
+        fCanvas.freeDrawingBrush.color = color;
+        fCanvas.freeDrawingBrush.width = brushSize;
+      }
+
+      const activeObj = fCanvas.getActiveObject();
+      if (!activeObj) return;
+
+      if (activeObj.type === 'i-text') {
+        activeObj.set({ fill: color, fontSize: fontSize });
+      } else if (activeObj.type === 'rect' && activeObj.customType !== 'whiteout') {
+        activeObj.set({ fill: color });
+      } else if (activeObj.type === 'path') {
+        activeObj.set({ stroke: color, strokeWidth: brushSize });
+      }
+      fCanvas.renderAll();
+    }
+
+    function deleteSelected() {
+      const activeObj = fCanvas.getActiveObject();
+      if (activeObj) {
+        fCanvas.remove(activeObj);
+        fCanvas.discardActiveObject();
+        fCanvas.renderAll();
+      }
+    }
+
+    // Shortcut keyboard Delete / Backspace
+    document.addEventListener('keydown', (e) => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && document.activeElement.tagName !== 'INPUT') {
+        const activeObj = fCanvas.getActiveObject();
+        if (activeObj && !activeObj.isEditing) {
+          deleteSelected();
+        }
+      }
+    });
+
+    // Ekspor & Gabungkan Semua Anotasi ke File PDF Asli menggunakan pdf-lib
+    async function exportPDF() {
+      if (!rawPdfBytes) return;
+      showLoader(true);
+      saveCurrentPageState();
+
+      try {
+        const { PDFDocument } = PDFLib;
+        const outPdf = await PDFDocument.load(rawPdfBytes);
+        const pages = outPdf.getPages();
+
+        // Render ulang tiap halaman yang memiliki anotasi ke PNG transparan lalu tanam ke PDF
+        const offscreenCanvas = new fabric.StaticCanvas(null);
+
+        for (let p = 1; p <= totalPages; p++) {
+          const annotData = pageAnnotations[p];
+          if (!annotData || !annotData.objects || annotData.objects.length === 0) continue;
+
+          const dim = pageDimensions[p];
+          if (!dim) continue;
+
+          // Hilangkan border bantu pada whiteout sebelum ekspor
+          annotData.objects.forEach(obj => {
+            if (obj.customType === 'whiteout') {
+              obj.strokeWidth = 0;
+            }
+          });
+
+          offscreenCanvas.setWidth(dim.renderWidth);
+          offscreenCanvas.setHeight(dim.renderHeight);
+
+          await new Promise((resolve) => {
+            offscreenCanvas.loadFromJSON(annotData, () => {
+              offscreenCanvas.renderAll();
+              resolve();
+            });
+          });
+
+          const overlayDataUrl = offscreenCanvas.toDataURL({ format: 'png', multiplier: 2 });
+          const pngImage = await outPdf.embedPng(overlayDataUrl);
+
+          const pdfPage = pages[p - 1];
+          const { width, height } = pdfPage.getSize();
+          pdfPage.drawImage(pngImage, {
+            x: 0,
+            y: 0,
+            width: width,
+            height: height
+          });
+        }
+
+        const modifiedPdfBytes = await outPdf.save();
+        const blob = new Blob([modifiedPdfBytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'dokumen_edited.pdf';
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        alert('Terjadi kesalahan saat menyimpan PDF: ' + err.message);
+      } finally {
+        showLoader(false);
+      }
+    }
+
+    function showLoader(show) {
+      document.getElementById('loader').style.display = show ? 'flex' : 'none';
+    }
+  </script>
+</body>
+</html>
